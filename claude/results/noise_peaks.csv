@@ -1,0 +1,4 @@
+time_s,rate_efolds_per_s,D_samples_per_efold,minus_log10_p,minus_log10_p_after_trials,power,whole_chirp_in_record
+2.449569,13.4668873,3274.698830,7.183,0.000,71.2566,1
+5.681521,9.81333593,4493.884679,6.729,0.000,69.4191,1
+0.483274,22.3695354,1971.431198,6.582,0.000,68.8167,1
