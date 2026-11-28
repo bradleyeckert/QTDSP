@@ -127,6 +127,35 @@ On the two files in `sim/bin`:
   five surrogates peaked at 7.5 on average and three of them beat it
   (`results/noise_scan.log`).
 
+### The two versions side by side
+
+`ldt_compare` runs the original ("original") and the transform ("extra
+crispy") over one recording and one grid of rates, and puts both maps on the
+same time axis; `tools/plot_compare.py` draws them.
+
+    build/ldt_gen -o three.txt -n 65536 -s 1000 -z 7 -c -0.5859375,12,0.2515 -c -0.439453125,30,0.1780 -c -0.341796875,47,0.1260
+    build/ldt_compare -i three.txt -o three -r -0.3 -R -0.7 -H 400
+    T='-0.6,12000,R=-0.60 -0.45,30000,R=-0.45 -0.35,47000,R=-0.35'      # true rate, time, label
+    python3 tools/plot_compare.py maps three results/compare_maps.png $T
+    python3 tools/plot_compare.py zoom three results/compare_zoom.png $T
+    build/ldt_compare -i ../sim/bin/chirp.txt -o psf -w 0 -r -0.44 -R -0.56 -H 241
+    python3 tools/plot_compare.py psf psf results/compare_psf.png
+
+Both maps are shown as −log₁₀ p. The transform's is exact; the original's
+comes from a gamma fit to each row, which on noise alone is slightly
+generous to it (1.3% of cells beyond its 1% point).
+
+| chirp | original | extra crispy |
+|---|---|---|
+| R = −0.60, 15 dB below noise | 16.2 | 27.5 |
+| R = −0.45, 18 dB below | 10.7 | 26.5 |
+| R = −0.35, 21 dB below | 7.4 | 15.7 |
+| largest value in a noise-only recording | 8.8 | 7.8 |
+
+On the clean chirp in `sim/bin/chirp.txt` the half-power response is
+0.0128 in R by 12 samples for the original and 0.0015 by 3 samples for the
+transform (`results/compare_psf.png`).
+
 ## Reading the output honestly
 
 - −log₁₀ p is for **one cell**. A scan looks at 10⁷ to 10⁹ cells, so noise
@@ -165,6 +194,6 @@ On the two files in `sim/bin`:
     src/fft.c  rng.c  synth.c  psd.c  io.c
     src/legacy.c     port of the original pipeline, kept as the baseline
     tb/              one testbench per stage
-    apps/            ldt_scan, ldt_gen
+    apps/            ldt_scan, ldt_gen, ldt_compare
     tools/           optional Python: the demo figure, a check of MATH.md §9
     results/         log of the test run and the demo outputs
