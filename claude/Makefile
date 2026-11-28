@@ -22,7 +22,7 @@ ifneq ($(wildcard $(SIM)/tools.c),)
 TB_FAST += tb_legacy_port
 endif
 TBS      = $(TB_FAST) $(TB_SLOW)
-APPS     = ldt_scan ldt_gen
+APPS     = ldt_scan ldt_gen ldt_compare
 
 all: $(TBS:%=$(B)/%) $(APPS:%=$(B)/%)
 
