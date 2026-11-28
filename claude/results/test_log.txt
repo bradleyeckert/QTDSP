@@ -1,0 +1,277 @@
+-- FFT against a direct O(n^2) DFT
+  [ ok ] n=2 forward: relative error 1.50e-16
+  [ ok ] n=2 inverse: relative error 3.63e-17
+  [ ok ] n=2 Parseval: ratio-1 = -2.22e-16
+  [ ok ] n=2 round trip: relative error 1.26e-16
+  [ ok ] n=8 forward: relative error 1.89e-16
+  [ ok ] n=8 inverse: relative error 1.27e-16
+  [ ok ] n=8 Parseval: ratio-1 = 2.22e-16
+  [ ok ] n=8 round trip: relative error 9.09e-17
+  [ ok ] n=64 forward: relative error 3.55e-16
+  [ ok ] n=64 inverse: relative error 3.81e-16
+  [ ok ] n=64 Parseval: ratio-1 = -7.77e-16
+  [ ok ] n=64 round trip: relative error 2.43e-16
+  [ ok ] n=1024 forward: relative error 1.12e-15
+  [ ok ] n=1024 inverse: relative error 1.15e-15
+  [ ok ] n=1024 Parseval: ratio-1 = 0.00e+00
+  [ ok ] n=1024 round trip: relative error 3.83e-16
+  [ ok ] n=4096 forward: relative error 2.17e-15
+  [ ok ] n=4096 inverse: relative error 2.17e-15
+  [ ok ] n=4096 Parseval: ratio-1 = 4.44e-16
+  [ ok ] n=4096 round trip: relative error 4.33e-16
+-- a single complex tone lands in one bin
+  [ ok ] n=65536: bin value 65536.000000 (want 65536), leakage 3.60e-16
+tb_fft: 21 checks, 0 failed
+
+-- Gaussian generator moments (10^6 draws)
+  [ ok ] mean -0.00067 (want 0)
+  [ ok ] variance 0.99839 (want 1)
+  [ ok ] kurtosis 3.0044 (want 3)
+-- chirp timing: band entry/exit at tc + ln(f/fref)/omega
+  [ ok ] omega=-4e-04: samples 56240..64023, predicted 56239.8..64023.6
+  [ ok ] omega=-4e-04: x(tc) = cos(phase0), error 0.0e+00
+  [ ok ] omega=-4e-04: mean frequency around tc = 0.100000 (fref 0.100)
+  [ ok ] omega=-4e-04: energy 3893.8, a^2 T/2 = 3891.9
+  [ ok ] omega=+4e-04: samples 55977..63760, predicted 55976.4..63760.2
+  [ ok ] omega=+4e-04: x(tc) = cos(phase0), error 0.0e+00
+  [ ok ] omega=+4e-04: mean frequency around tc = 0.100000 (fref 0.100)
+  [ ok ] omega=+4e-04: energy 3891.4, a^2 T/2 = 3891.9
+-- chirp spectrum: |X(nu)|^2 = a^2 / (4 |omega| nu) for constant amplitude
+  [ ok ] beta=1 (pink chirp): spectral slope -1.0004 (want -1)
+  [ ok ] beta=1: band-averaged level within 0.13% of the stationary-phase value
+  [ ok ] beta=0 (white chirp): spectral slope -0.0004 (want 0)
+  [ ok ] beta=0: band-averaged level within 0.12% of the stationary-phase value
+-- coloured noise generator
+  [ ok ] alpha=0: PSD slope 0.008, variance 9.0000 (want 9)
+  [ ok ] alpha=1: PSD slope -1.005, variance 9.0000 (want 9)
+  [ ok ] alpha=2: PSD slope -2.002, variance 9.0000 (want 9)
+tb_synth: 18 checks, 0 failed
+
+-- white noise, sigma = 2: PSD should read 4 everywhere
+  [ ok ] 511 segments
+  [ ok ] mean estimator:   4.0054
+  [ ok ] median estimator: 4.0028 (bias-corrected)
+  [ ok ] median estimator scatter per bin: 6.5%
+-- robustness: a loud 1%-duty burst should not move the median
+  [ ok ] mean estimator is dragged to 20.60 (x5.1)
+  [ ok ] median estimator stays at 4.078
+-- a spectral line shows up as a line
+  [ ok ] line bin 24525, neighbourhood 0.989 (noise = 1)
+tb_psd: 7 checks, 0 failed
+
+-- analytic kernel vs. FFT of a time-domain chirp
+  [ ok ] omega=-2.0e-03 (   10 cycles/e-fold at flo): match 0.99607, phase error +0.0116 rad, level 0.9977
+  [ ok ] omega=-2.0e-03: kernel group delay = D ln(nu/fref), max error 3.0e-06 samples
+  [ ok ] omega=-5.0e-04 (   40 cycles/e-fold at flo): match 0.99896, phase error +0.0046 rad, level 0.9997
+  [ ok ] omega=-5.0e-04: kernel group delay = D ln(nu/fref), max error 1.2e-05 samples
+  [ ok ] omega=-1.5e-04 (  133 cycles/e-fold at flo): match 0.99985, phase error +0.0016 rad, level 1.0000
+  [ ok ] omega=-1.5e-04: kernel group delay = D ln(nu/fref), max error 4.0e-05 samples
+  [ ok ] omega=+1.5e-04 (  133 cycles/e-fold at flo): match 0.99985, phase error -0.0016 rad, level 1.0000
+  [ ok ] omega=+1.5e-04: kernel group delay = D ln(nu/fref), max error 4.0e-05 samples
+  [ ok ] omega=+5.0e-04 (   40 cycles/e-fold at flo): match 0.99896, phase error -0.0046 rad, level 0.9998
+  [ ok ] omega=+5.0e-04: kernel group delay = D ln(nu/fref), max error 1.2e-05 samples
+  [ ok ] omega=+2.0e-03 (   10 cycles/e-fold at flo): match 0.99607, phase error -0.0117 rad, level 0.9978
+  [ ok ] omega=+2.0e-03: kernel group delay = D ln(nu/fref), max error 3.0e-06 samples
+-- where the approximation gives out: few cycles per e-fold
+         omega=-2e-2 (1 cycle/e-fold at flo): match 0.9760
+  [ ok ] kernel still matches to 97.6% at one cycle per e-fold
+tb_kernel: 13 checks, 0 failed
+
+-- noise-free chirp: peak position and height (L = 1)
+  [ ok ] omega=-2e-03: peak at 60000.381 (tc 60000.37), height 367.3 vs predicted 373.6 (-1.69%)
+  [ ok ] omega=-2e-03: half-power width 2.49 samples, predicted 2.44
+  [ ok ] omega=-5e-04: peak at 60000.374 (tc 60000.37), height 1484.5 vs predicted 1494.3 (-0.65%)
+  [ ok ] omega=-1e-04: peak at 60000.370 (tc 60000.37), height 7452.6 vs predicted 7471.3 (-0.25%)
+  [ ok ] omega=+1e-04: peak at 60000.365 (tc 60000.37), height 7451.5 vs predicted 7471.3 (-0.26%)
+  [ ok ] omega=+5e-04: peak at 60000.360 (tc 60000.37), height 1483.6 vs predicted 1494.3 (-0.71%)
+  [ ok ] omega=+2e-03: peak at 60000.354 (tc 60000.37), height 366.7 vs predicted 373.6 (-1.85%)
+  [ ok ] omega=+2e-03: half-power width 2.50 samples, predicted 2.44
+         chirps lasting 1557 to 31135 samples all compress to a pulse 2.50 samples wide
+-- registration when the plan picks its own fref
+  [ ok ] omega=-2e-03: peak 60104.608, chirp crosses fref=0.1624 at 60104.592
+  [ ok ] omega=-5e-04: peak 60417.264, chirp crosses fref=0.1624 at 60417.259
+  [ ok ] omega=-1e-04: peak 62084.821, chirp crosses fref=0.1624 at 62084.817
+  [ ok ] omega=+1e-04: peak 57915.922, chirp crosses fref=0.1624 at 57915.923
+  [ ok ] omega=+5e-04: peak 59583.473, chirp crosses fref=0.1624 at 59583.481
+  [ ok ] omega=+2e-03: peak 59896.132, chirp crosses fref=0.1624 at 59896.148
+-- sub-banded output (L = 4, 16): same position, same total height
+  [ ok ] L= 4: 65536 outputs (dt=2), peak at 60000.33, height 1484.1 vs 1494.3
+  [ ok ] L=16: 32768 outputs (dt=4), peak at 60000.35, height 1487.7 vs 1494.3
+-- in noise: mean peak = 1 + d^2 (400 trials, d^2 = 25)
+  [ ok ] input SNR -20.8 dB: mean 25.47 (theory 26.00 +- 0.36), sd 6.52 (theory 7.14)
+         processing gain = 34.8 dB over 6227 samples of chirp
+tb_dedisp: 17 checks, 0 failed
+
+-- white noise, sigma = 3 (the detector is not told sigma)
+  [ ok ] white L=1: mean 1.0011, variance 1.0027 (theory 1, 1) over 3102664 cells
+  [ ok ] white L=1: tail P(p<1e-2) = 1.01e-02, P(p<1e-3) = 1.03e-03, P(p<1e-4) = 1.0e-04
+  [ ok ] white L=4: mean 4.0044, variance 4.0083 (theory 4, 4) over 1551331 cells
+  [ ok ] white L=4: tail P(p<1e-2) = 1.02e-02, P(p<1e-3) = 1.01e-03, P(p<1e-4) = 1.2e-04
+-- record length not a power of two (300001 samples, zero-padded FFT)
+  [ ok ] white L=1: mean 1.0053, variance 1.0124 (theory 1, 1) over 1756938 cells
+  [ ok ] white L=1: tail P(p<1e-2) = 1.03e-02, P(p<1e-3) = 1.06e-03, P(p<1e-4) = 1.1e-04
+-- pink noise (1/f)
+  [ ok ] pink  L=1: mean 1.0000, variance 1.0010 (theory 1, 1) over 3102660 cells
+  [ ok ] pink  L=1: tail P(p<1e-2) = 1.01e-02, P(p<1e-3) = 1.03e-03, P(p<1e-4) = 8.8e-05
+  [ ok ] pink  L=8: mean 7.9997, variance 8.0057 (theory 8, 8) over 775664 cells
+  [ ok ] pink  L=8: tail P(p<1e-2) = 1.01e-02, P(p<1e-3) = 9.86e-04, P(p<1e-4) = 1.1e-04
+-- brown noise (1/f^2) plus two tones 30 dB above it
+  [ ok ] brown+tones L=1: mean 0.9928, variance 0.9856 (theory 1, 1) over 3102662 cells
+  [ ok ] brown+tones L=1: tail P(p<1e-2) = 9.72e-03, P(p<1e-3) = 9.54e-04, P(p<1e-4) = 9.3e-05
+  [ ok ] brown+tones L=4: mean 3.9713, variance 3.9493 (theory 4, 4) over 1551330 cells
+  [ ok ] brown+tones L=4: tail P(p<1e-2) = 9.58e-03, P(p<1e-3) = 9.26e-04, P(p<1e-4) = 9.2e-05
+-- the same data WITHOUT whitening, for contrast
+         mean 1.725, variance 0.929 -- not a unit exponential; thresholds would be meaningless
+  [ ok ] unwhitened statistic is miscalibrated, as expected
+tb_null: 15 checks, 0 failed
+
+-- loss at half the recommended spacing (design: 1 dB)
+  [ ok ] L= 1: step 4.145 samples/e-fold, measured loss 0.88 dB, -3 dB width 7.66 (1.0x L=1)
+  [ ok ] L= 1: peak time moves +0.12 / -0.06 samples at +-half step; pulse is 2.4 wide (fref = 0.1624)
+                at R = -0.5, N = 4096 this spacing is 2.5e-04 in R: 824 trials span R = 0.4..0.6
+  [ ok ] L= 4: step 9.009 samples/e-fold, measured loss 0.87 dB, -3 dB width 25.77 (3.4x L=1)
+  [ ok ] L= 4: peak time moves +0.52 / -0.32 samples at +-half step; pulse is 7.3 wide (fref = 0.2455)
+                at R = -0.5, N = 4096 this spacing is 5.5e-04 in R: 379 trials span R = 0.4..0.6
+  [ ok ] L=16: step 32.421 samples/e-fold, measured loss 0.84 dB, -3 dB width 101.25 (13.2x L=1)
+  [ ok ] L=16: peak time moves +2.39 / -2.40 samples at +-half step; pulse is 28.2 wide (fref = 0.2598)
+                at R = -0.5, N = 4096 this spacing is 2.0e-03 in R: 105 trials span R = 0.4..0.6
+  [ ok ] L=64: step 124.927 samples/e-fold, measured loss 0.79 dB, -3 dB width 409.21 (53.4x L=1)
+  [ ok ] L=64: peak time moves +10.14 / -9.93 samples at +-half step; pulse is 109.5 wide (fref = 0.2679)
+                at R = -0.5, N = 4096 this spacing is 7.6e-03 in R: 27 trials span R = 0.4..0.6
+-- why fref matters: time shift of the peak per unit error in D
+         fref auto (decoupled)  = 0.1624: d(peak time)/dD = +0.045
+         fref top of band       = 0.4500: d(peak time)/dD = +1.075
+         fref bottom of band    = 0.0200: d(peak time)/dD = -2.035
+  [ ok ] auto fref: peak time barely responds to a D error (+0.045)
+  [ ok ] referencing to a band edge tilts the ridge (+1.07, -2.04): the sloped image
+  [ ok ] extra tilt equals ln(fref/fref_auto): predicted +1.019, -2.094
+tb_ambiguity: 11 checks, 0 failed
+
+-- peak position in the original's output vs. the closed form
+  [ ok ] R=-0.60: peak at output 1407, formula 1407.4; reads as t0 +1705 samples (+1.67 N)
+  [ ok ] R=-0.40: peak at output 1108, formula 1108.2; reads as t0 +2557 samples (+2.50 N)
+  [ ok ] R=-0.25: peak at output 884, formula 883.9; reads as t0 +4092 samples (+4.00 N)
+  [ ok ] R=+0.25: peak at output 1348, formula 1348.8; reads as t0 -1178 samples (-1.15 N)
+  [ ok ] R=+0.40: peak at output 2131, formula 2132.3; reads as t0 -1307 samples (-1.28 N)
+  [ ok ] R=+0.60: peak at output 3121, formula 3121.9; reads as t0 -1563 samples (-1.53 N)
+         exact fix for sa_app.c: subtract (N/2-2) H_X/H_V from the time of each R<0 row and add M(R)
+         to each R>0 row; every row is then referenced to the Nyquist crossing t0.
+tb_legacy_timing: 6 checks, 0 failed
+
+-- mean -log10(p) at the chirp, input SNR -18.9 dB, 60 trials each
+         noise only (search floor)           L=1     3.3  L=4     2.7  L=16    2.2  L=64    1.6
+         ideal exponential chirp             L=1    15.4  L=4    13.4  L=16    8.8  L=64    4.8
+  [ ok ] ideal chirp: coherent wins, significance falls monotonically with L
+         phase wander 0.06 rad/sqrt(sample)  L=1     7.4  L=4     8.3  L=16    7.9  L=64    5.1
+  [ ok ] phase wander: L=1 keeps 48% of its significance, L=16 keeps 90%; best L is no longer 1
+         rate drift (accel = 4e-9 /sample^2)  L=1     6.2  L=4     7.1  L=16    9.3  L=64    5.3
+  [ ok ] rate drift: L=16 is unaffected (9.3), L=1 loses most of its significance (6.2)
+         trial D off by 1%                   L=1     5.2  L=4     6.5  L=16    7.4  L=64    4.8
+  [ ok ] 1% rate error: L=1 drops to 5.2 (floor 3.3), L=16 keeps 7.4
+  [ ok ] noise-only floors are comparable across L (3.3, 1.6)
+tb_semicoherent: 5 checks, 0 failed
+
+-- symbols -> chirps -> symbols
+  [ ok ] demod(mod(x)) equals band-passed x: relative error 1.1e-15
+  [ ok ] 12 of 12 symbols recovered with correct sign and amplitude
+         on the wire: peak/rms = 3.9 (impulses: 57) -- the modulated signal looks like noise
+-- unitarity: energy in equals energy out (rectangular band)
+  [ ok ] energy ratio - 1 = 1.2e-14
+-- a dispersed impulse IS the time-domain chirp of synth.c
+  [ ok ] omega=-6e-04: waveform correlation 1.00000, amplitude ratio 1.0000
+  [ ok ] omega=+6e-04: waveform correlation 1.00000, amplitude ratio 1.0000
+tb_roundtrip: 5 checks, 0 failed
+
+-- input warp, as called for each R
+  [ ok ] N=1024 R=-0.78 (reads 1986 samples): 1024 outputs identical
+  [ ok ] N=1024 R=-0.50 (reads 1419 samples): 1024 outputs identical
+  [ ok ] N=1024 R=-0.20 (reads 1142 samples): 1024 outputs identical
+  [ ok ] N=1024 R=+0.20 (reads 1142 samples): 1024 outputs identical
+  [ ok ] N=1024 R=+0.50 (reads 1419 samples): 1024 outputs identical
+  [ ok ] N=1024 R=+0.78 (reads 1986 samples): 1024 outputs identical
+  [ ok ] N=4096 R=-0.78 (reads 7949 samples): 4096 outputs identical
+  [ ok ] N=4096 R=-0.50 (reads 5678 samples): 4096 outputs identical
+  [ ok ] N=4096 R=-0.20 (reads 4570 samples): 4096 outputs identical
+  [ ok ] N=4096 R=+0.20 (reads 4570 samples): 4096 outputs identical
+  [ ok ] N=4096 R=+0.50 (reads 5678 samples): 4096 outputs identical
+  [ ok ] N=4096 R=+0.78 (reads 7949 samples): 4096 outputs identical
+-- output warp (log-frequency resampling)
+  [ ok ] N=1024: 511 outputs identical
+  [ ok ] N=4096: 2047 outputs identical
+tb_legacy_port: 14 checks, 0 failed
+
+ALL TESTBENCHES PASSED
+-- N=1024, 64x overlap, R=-0.5; chirp 0.45 -> 0.02 cycles/sample (6376 samples) in white noise
+         original's band: 0.092..0.5; LDT 'same band': 0.092..0.45
+         SNR(dB)   Pd[0]  Pd[1]  Pd[2]  Pd[3]
+          -32.0     0.06   0.07   0.09   0.04
+          -30.0     0.01   0.06   0.07   0.06
+          -28.0     0.03   0.07   0.19   0.11
+          -26.0     0.05   0.05   0.24   0.07
+          -24.0     0.07   0.19   0.68   0.34
+          -22.0     0.17   0.38   0.89   0.53
+          -20.0     0.45   0.85   1.00   0.97
+          -18.0     0.93   1.00   1.00   1.00
+          -16.0     0.99   1.00   1.00   1.00
+          -14.0     1.00   1.00   1.00   1.00
+          -12.0     1.00   1.00   1.00   1.00
+         [0] original (warp/FFT/warp/accumulate)  50% detection at  -19.8 dB,   20.08 ms/record
+         [1] LDT L=1, same band as original       50% detection at  -21.5 dB,    1.34 ms/record
+         [2] LDT L=1, full band                   50% detection at  -24.8 dB,    1.45 ms/record
+         [3] LDT L=8, full band                   50% detection at  -22.3 dB,    2.16 ms/record
+  [ ok ] same band: LDT reaches 50% detection 1.7 dB lower
+  [ ok ] using the whole chirp buys another 3.3 dB (total 5.0 dB)
+  [ ok ] L=8 sits in between: 2.5 dB better than the original
+  [ ok ] and costs less: 14x faster per trial rate
+         half-power width in R around R=-0.50:  original 0.0145   LDT L=8 0.01262   LDT L=1 0.00233
+         => a full-plane search needs ~1x (L=8) / ~6x (L=1) more trial rates than the original
+  [ ok ] rate selectivity: L=1 sharper than L=8 sharper than original
+-- N=1024, 64x overlap, R=-0.2; chirp 0.45 -> 0.02 cycles/sample (15941 samples) in white noise
+         original's band: 0.147..0.5; LDT 'same band': 0.147..0.45
+         SNR(dB)   Pd[0]  Pd[1]  Pd[2]  Pd[3]
+          -34.0     0.04   0.06   0.01   0.06
+          -32.0     0.04   0.03   0.05   0.10
+          -30.0     0.03   0.09   0.17   0.10
+          -28.0     0.06   0.04   0.51   0.24
+          -26.0     0.05   0.11   0.86   0.65
+          -24.0     0.12   0.41   1.00   0.96
+          -22.0     0.39   0.84   1.00   1.00
+          -20.0     0.89   0.99   1.00   1.00
+          -18.0     1.00   1.00   1.00   1.00
+          -16.0     1.00   1.00   1.00   1.00
+          -14.0     1.00   1.00   1.00   1.00
+         [0] original (warp/FFT/warp/accumulate)  50% detection at  -21.6 dB,   41.21 ms/record
+         [1] LDT L=1, same band as original       50% detection at  -23.6 dB,    2.57 ms/record
+         [2] LDT L=1, full band                   50% detection at  -28.1 dB,    3.10 ms/record
+         [3] LDT L=8, full band                   50% detection at  -26.7 dB,    4.59 ms/record
+  [ ok ] same band: LDT reaches 50% detection 2.0 dB lower
+  [ ok ] using the whole chirp buys another 4.5 dB (total 6.5 dB)
+  [ ok ] L=8 sits in between: 5.2 dB better than the original
+  [ ok ] and costs less: 13x faster per trial rate
+         half-power width in R around R=-0.20:  original 0.0061   LDT L=8 0.00202   LDT L=1 0.00036
+         => a full-plane search needs ~3x (L=8) / ~17x (L=1) more trial rates than the original
+  [ ok ] rate selectivity: L=1 sharper than L=8 sharper than original
+-- the paper's setup: N=4096, 64x overlap, R=-0.5
+         SNR(dB)   Pd[0]  Pd[1]  Pd[2]  Pd[3]
+          -36.0     0.04   0.04   0.04   0.08
+          -34.0     0.04   0.02   0.12   0.10
+          -32.0     0.10   0.08   0.08   0.14
+          -30.0     0.10   0.10   0.46   0.20
+          -28.0     0.04   0.22   0.86   0.50
+          -26.0     0.32   0.66   1.00   0.96
+          -24.0     0.74   0.98   1.00   1.00
+          -22.0     0.94   1.00   1.00   1.00
+          -20.0     1.00   1.00   1.00   1.00
+          -18.0     1.00   1.00   1.00   1.00
+          -16.0     1.00   1.00   1.00   1.00
+         [0] original (warp/FFT/warp/accumulate)  50% detection at  -25.1 dB,   85.44 ms/record
+         [1] LDT L=1, same band as original       50% detection at  -26.7 dB,    6.12 ms/record
+         [2] LDT L=1, full band                   50% detection at  -29.8 dB,    6.48 ms/record
+         [3] LDT L=8, full band                   50% detection at  -28.0 dB,    9.70 ms/record
+  [ ok ] LDT (full band) better by 4.7 dB
+tb_vs_legacy: 11 checks, 0 failed
+
+
+real	2m56.919s
+user	2m55.108s
+sys	0m0.060s

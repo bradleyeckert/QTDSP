@@ -1,0 +1,16 @@
+../sim/bin/noise.txt: 441000 samples, 44100 Hz (10.0 s), [test]
+band 882-1.984e+04 Hz, time reference f_ref = 5231 Hz, 0 line bins removed
+L = 32 sub-bands, pulse width 0.00134 s, 452 trial rates: |rate| 4.41 .. 88.2 e-folds/s
+scanned 2.49e+07 cells in 20.0 s; strongest cell -log10 p = 7.18
+look-elsewhere: noise alone is expected to reach about 7.4; a candidate needs well over that
+
+    time (s)     rate (e/s)  D (samples)   -log10 p after trials
+      2.4496       +13.4669       3274.7       7.18         0.00
+      5.6815       +9.81334      4493.88       6.73         0.00
+      0.4833       +22.3695      1971.43       6.58         0.00
+
+wrote noise.bmp (1024 x 452; time 0..10 s; top row rate -4.41 e/s, bottom row +4.428 e/s; colour scale 0..11.4)
+wrote noise_peaks.csv
+
+surrogates: 5 Gaussian records with the same spectrum gave maxima averaging 7.47 (largest 8.09)
+            the data's maximum of 7.18 is matched or beaten by 3 of them: p = 0.667
