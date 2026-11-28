@@ -1,0 +1,577 @@
+diff --git a/claude/CMakeLists.txt b/claude/CMakeLists.txt
+index ca2b12c..379dbdc 100644
+--- a/claude/CMakeLists.txt
++++ b/claude/CMakeLists.txt
+@@ -13,7 +13,7 @@ if(NOT MSVC)
+ endif()
+ 
+ enable_testing()
+-foreach(t tb_fft tb_synth tb_psd tb_kernel tb_dedisp tb_null tb_ambiguity tb_legacy_timing tb_semicoherent tb_roundtrip tb_vs_legacy)
++foreach(t tb_fft tb_synth tb_psd tb_kernel tb_dedisp tb_null tb_ambiguity tb_legacy_timing tb_semicoherent tb_roundtrip tb_vs_legacy tb_block_coherent)
+   add_executable(${t} tb/${t}.c)
+   target_link_libraries(${t} ldt)
+   add_test(NAME ${t} COMMAND ${t})
+diff --git a/claude/MATH.md b/claude/MATH.md
+index f83d015..9ff6a54 100644
+--- a/claude/MATH.md
++++ b/claude/MATH.md
+@@ -75,11 +75,11 @@ That is *incoherent* dedispersion with a locally coherent front end. Three
+ things follow.
+ 
+ **Why accumulating vectors "didn't work in simulation".** Between one block
+-and the next, the tone's phase advances by the dispersion phase
+-`2π·D·g(ν)` evaluated at a different `ν`. It is deterministic but it is not
+-constant, so the vectors rotate against each other. Multiply each frequency
+-by `exp(+i·2π·D·g(ν))` first and they line up. That factor is the whole of
+-section 4.
++and the next, the tone's phase advances by a deterministic amount that
++depends on where the tone sits in the spectrum, so the vectors rotate
++against each other. The rotation can be removed, in the original block
++structure, but only at the tone's exact fractional frequency. Section 11
++works that out and measures what it is worth.
+ 
+ **The band it can use.** The log-frequency warp keeps one e-fold below
+ Nyquist, and each block reaches a further factor `(1 − |R|)` down, so the
+@@ -296,3 +296,66 @@ that say what the mathematics is:
+ - for the method: **log-dispersion transform**, or **exponential-chirp
+   dedispersion**. "Exponential Chirp Transform" is already taken by Bonmassar
+   and Schwartz's image transform, which the paper cites.
++
++## 11. Adding vectors in the original architecture
++
++The paper's correlator adds squared magnitudes because the block vectors
++would not line up. They can be made to.
++
++**The rotation.** A chirp's phase is proportional to its instantaneous
++frequency: `φ(t) = 2π·f(t)/ω + const`. After the input warp, the block
++starting at sample `b` holds a tone at fractional bin `ε = N·f(b)` (times a
++factor close to 1 set by the resampler's starting pitch `p_s`), and the
++tone's phase at the start of the block is
++
++    θ0(ε) = 2π·ε / (p_s·R) + const
++
++with the same constant for every block. Multiply the block's spectrum at `ε`
++by `exp(−i·θ0(ε))` and all blocks agree. The details of `compress()` (pitch
++stepped per input sample, half-open integration boxes) add further terms,
++but they are all proportional to `ε`, and a phase proportional to `ε` is
++only a shift of the time axis by a fraction of a sample.
++
++**Why the obvious attempts fail.** Referenced to the centre of the block,
++the correction changes by `|1/|R| − 1/2|` cycles per bin: 1.5 at
++|R| = 0.5, 3.5 at |R| = 0.25. So:
++
++- applying it at the nearest FFT bin leaves an error of up to half that,
++  which is effectively random;
++- interpolating the raw complex spectrum between bins fails too, because
++  adjacent bins of an FFT whose window starts at index 0 alternate in sign;
++- the output spacing of the original, `k/|R|` input samples (3 to 8), is
++  coarser than the coherent pulse, which is about 4 input samples wide.
++
++**What works** (`ldt_legacy_run_coherent`): a 2× zero-padded FFT with its
++phase referenced to the window centre, 4-point interpolation at the exact
++`ε`, the rotation evaluated at that same `ε`, and an output spacing of one
++input sample. Everything upstream, including the resampler, is the
++original's.
++
++[`tb_block_coherent`, noise-free, R = ±0.25, ±0.5, ±0.6: |sum of vectors| /
++sum of magnitudes is 0.994–1.000, against 0.14–0.29 with the correction at
++the nearest bin. The peak lands within half a sample of the chirp's Nyquist
++crossing for both signs of R, so this version has no slope to correct.]
++
++**What it is worth.** Same Monte Carlo as section 5, N = 1024, R = −0.5:
++
++| | 50% detection at | CPU per record |
++|---|---|---|
++| original: blocks, powers summed | −19.8 dB | 20 ms |
++| blocks, vectors summed | −20.6 dB | 98 ms |
++| one-pass transform, same band | −21.5 dB | 1.4 ms |
++| one-pass transform, whole chirp | −24.8 dB | 1.5 ms |
++
++Summing vectors gains 0.8 dB over summing powers on the same blocks and
++costs five times the CPU time (FFTs twice as long, and about four times as
++many output samples per block). It ends 0.8 dB short of the one-pass
++transform, which computes the same coherent sum with matched weights and no
++resampler; with 80 trials per point the curves are good to about half a dB.
++
++The gain is small because there is little to combine. At R = −0.5 the blocks
++reach 1.69 e-folds of the chirp and a single block already covers 0.69 of
++them coherently, so only two or three independent blocks' worth of signal
++is being added either way. At this setting the paper's choice to sum
++magnitudes cost under 1 dB. At smaller |R| there are more independent blocks
++and the gap should widen; that was not measured.
+diff --git a/claude/Makefile b/claude/Makefile
+index 9444424..77b8bca 100644
+--- a/claude/Makefile
++++ b/claude/Makefile
+@@ -17,7 +17,7 @@ LIB_OBJ  = $(LIB_SRC:src/%.c=$(B)/%.o)
+ 
+ TB_FAST  = tb_fft tb_synth tb_psd tb_kernel tb_dedisp tb_null tb_ambiguity tb_legacy_timing \
+            tb_semicoherent tb_roundtrip
+-TB_SLOW  = tb_vs_legacy
++TB_SLOW  = tb_vs_legacy tb_block_coherent
+ ifneq ($(wildcard $(SIM)/tools.c),)
+ TB_FAST += tb_legacy_port
+ endif
+diff --git a/claude/README.md b/claude/README.md
+index 98cc3e8..d8dccbe 100644
+--- a/claude/README.md
++++ b/claude/README.md
+@@ -44,6 +44,13 @@ able to use the whole chirp. The original holds up well at large |R|, and
+ the paper's "20 dB below the noise at N = 4096" checks out (it detects every
+ time at −20 dB here).
+ 
++**Vectors instead of magnitudes in the original.** The original's block
++spectra can be added as vectors once the phase is removed at each tone's
++exact fractional frequency (MATH.md §11). On the same blocks that gains
++0.8 dB over summing powers (−20.6 against −19.8 dB) for five times the CPU
++time, and stays 0.8 dB short of the one-pass transform on the same band
++(`tb_block_coherent`).
++
+ **Speed.** 13× less CPU time per trial rate than the port of the original at
+ N = 1024 (1.4 ms against 20 ms for a 16 384-sample record), including the
+ record FFT that in a real scan is shared by all rates. Against that, full
+@@ -69,8 +76,8 @@ parameter set the demodulator uses.
+ Plain C11 and libm. No `<complex.h>`, so MSVC should work too, though only
+ gcc on Linux has been tried.
+ 
+-    make test        # build, run all 12 testbenches (~2 minutes, nearly all of it Monte Carlo)
+-    make quick       # skip the Monte-Carlo comparison (~10 s)
++    make test        # build, run all 13 testbenches (~4.5 minutes, nearly all of it Monte Carlo)
++    make quick       # skip the two Monte-Carlo comparisons (~10 s)
+     build/tb_vs_legacy full     # adds the N = 4096 comparison (~3 minutes)
+ 
+ or with CMake: `cmake -B build && cmake --build build && ctest --test-dir build`.
+@@ -94,6 +101,7 @@ skipped if they are missing; override with `make SIM=path`).
+ | baseline | `tb_legacy_port` | the port of `compress()` is bit-exact |
+ | baseline | `tb_legacy_timing` | closed form for the original's time registration |
+ | comparison | `tb_vs_legacy` | detection thresholds, speed, rate selectivity against the original |
++| comparison | `tb_block_coherent` | the original's blocks with vectors summed instead of powers: alignment, and what it is worth |
+ 
+ ### Scanning a recording
+ 
+@@ -163,7 +171,7 @@ On the two files in `sim/bin`:
+     src/ldt.h        the API, with units and conventions
+     src/plan.c       whitening, weights, sub-bands, dedispersion, all-pass modulator
+     src/fft.c  rng.c  synth.c  psd.c  io.c
+-    src/legacy.c     port of the original pipeline, kept as the baseline
++    src/legacy.c     port of the original pipeline, kept as the baseline, plus its block-coherent variant
+     tb/              one testbench per stage
+     apps/            ldt_scan, ldt_gen
+     tools/           optional Python: the demo figure, a check of MATH.md §9
+diff --git a/claude/results/test_log.txt b/claude/results/test_log.txt
+index dec0f96..5a8a626 100644
+--- a/claude/results/test_log.txt
++++ b/claude/results/test_log.txt
+@@ -275,3 +275,42 @@ tb_vs_legacy: 11 checks, 0 failed
+ real	2m56.919s
+ user	2m55.108s
+ sys	0m0.060s
++-- 1. do the vectors line up?  (|sum of vectors| / sum of magnitudes at the peak; 1 = perfectly)
++  [ ok ] R=-0.60: alignment 0.9935, peak at 3000.00 (chirp passes Nyquist at 3000), pulse 4.0 samples wide
++  [ ok ] R=-0.50: alignment 0.9963, peak at 3000.00 (chirp passes Nyquist at 3000), pulse 4.0 samples wide
++  [ ok ] R=-0.25: alignment 0.9993, peak at 3000.00 (chirp passes Nyquist at 3000), pulse 3.5 samples wide
++  [ ok ] R=+0.25: alignment 0.9994, peak at 12000.00 (chirp passes Nyquist at 12000), pulse 3.5 samples wide
++  [ ok ] R=+0.50: alignment 1.0000, peak at 11999.75 (chirp passes Nyquist at 12000), pulse 4.0 samples wide
++  [ ok ] R=+0.60: alignment 0.9989, peak at 11999.50 (chirp passes Nyquist at 12000), pulse 4.0 samples wide
++         At the original's output spacing (k/|R| = 3.3 to 8.0 input samples) the pulse falls between
++         samples: best alignment found is 0.86 0.98 0.95 0.33 0.97 0.92.  The coherent sum needs ~1-sample spacing.
++-- 2. the same correction applied at the nearest FFT bin
++  [ ok ] R=-0.60: alignment 0.18; the phase turns 1.17 cycles per bin, so rounding scrambles it
++  [ ok ] R=-0.50: alignment 0.29; the phase turns 1.50 cycles per bin, so rounding scrambles it
++  [ ok ] R=-0.25: alignment 0.15; the phase turns 3.50 cycles per bin, so rounding scrambles it
++  [ ok ] R=+0.25: alignment 0.14; the phase turns 3.50 cycles per bin, so rounding scrambles it
++  [ ok ] R=+0.50: alignment 0.26; the phase turns 1.50 cycles per bin, so rounding scrambles it
++  [ ok ] R=+0.60: alignment 0.18; the phase turns 1.17 cycles per bin, so rounding scrambles it
++-- 3. what is it worth?  N=1024, 64x overlap, R=-0.5, chirp 0.45 -> 0.02 in white noise
++         SNR(dB)   Pd[0]  Pd[1]  Pd[2]  Pd[3]
++          -32.0     0.06   0.04   0.07   0.09
++          -30.0     0.01   0.03   0.06   0.07
++          -28.0     0.03   0.00   0.07   0.19
++          -26.0     0.05   0.05   0.05   0.24
++          -24.0     0.07   0.09   0.19   0.68
++          -22.0     0.17   0.17   0.38   0.89
++          -20.0     0.45   0.65   0.85   1.00
++          -18.0     0.93   0.94   1.00   1.00
++          -16.0     0.99   0.99   1.00   1.00
++          -14.0     1.00   1.00   1.00   1.00
++          -12.0     1.00   1.00   1.00   1.00
++         [0] original: blocks, powers summed        50% detection at  -19.8 dB,   19.80 ms/record
++         [1] block-coherent: blocks, vectors summed 50% detection at  -20.6 dB,   96.54 ms/record
++         [2] LDT L=1, same band as the blocks       50% detection at  -21.5 dB,    1.32 ms/record
++         [3] LDT L=1, whole chirp                   50% detection at  -24.8 dB,    1.43 ms/record
++  [ ok ] vectors beat powers by 0.8 dB on the same blocks
++  [ ok ] and land within 0.8 dB of the one-pass transform on the same band
++  [ ok ] the whole-chirp transform is still 4.2 dB ahead
++  [ ok ] cost per trial rate: block-coherent 4.9x the original, 73x the one-pass transform
++tb_block_coherent: 16 checks, 0 failed
++
+diff --git a/claude/src/ldt.h b/claude/src/ldt.h
+index 50722cc..f4a8d15 100644
+--- a/claude/src/ldt.h
++++ b/claude/src/ldt.h
+@@ -158,6 +158,16 @@ void ldt_legacy_compress(const float *in, float *out, int length, float pitch,
+ size_t ldt_legacy_run(const float *x, size_t n, int N, int HX, double R,
+                       float *vout, size_t vmax, double *hv);
+ 
++/* The same blocks and resampler, but block spectra added as VECTORS.
++ * mode 0: phase removed at the exact tone frequency (works).
++ * mode 1: phase removed at the nearest FFT bin (does not; kept to show why).
++ * zout[v] = |sum of vectors|^2 for the chirp that passes Nyquist at v * dv
++ * input samples (dv <= 0: the original's spacing k/|R|, which is too coarse
++ * for the coherent pulse); aout[v], if not NULL, = (sum of magnitudes)^2.
++ * Returns the number of output samples. */
++size_t ldt_legacy_run_coherent(const float *x, size_t n, int N, int HX, double R, int mode,
++                               double dv, float *zout, float *aout, size_t vmax);
++
+ /* ----------------------------------------------------------------- io.c */
+ /* Read the repo's text format: optional "<rate> <header>" first line, then
+  * one sample per line.  Returns malloc'd samples, or NULL. */
+diff --git a/claude/src/legacy.c b/claude/src/legacy.c
+index d5663c3..b2e68a0 100644
+--- a/claude/src/legacy.c
++++ b/claude/src/legacy.c
+@@ -125,3 +125,123 @@ done:
+     free(XW); free(mag2); free(W); free(V); free(win); free(U);
+     return nout;
+ }
++
++/* ---------------------------------------------------------------------------
++ * Block-coherent variant: the same blocks, the same resampler, but the block
++ * spectra are added as vectors instead of as powers.
++ *
++ * After the input warp a matched chirp is a tone.  With the chirp written as
++ * f(t) = 0.5 exp(omega (t - tv)), the block starting at input sample b holds
++ * a tone at (fractional) bin
++ *
++ *     eps = N f(b) ps exp(-omega)
++ *
++ * whose phase at warped index 0 is
++ *
++ *     theta0 = 2 pi eps exp(omega/2) / (ps R) + pi eps / N + const,
++ *
++ * ps being the resampler's starting pitch.  (The exp(+-omega/2), exp(-omega)
++ * and pi eps/N terms come from how compress() steps its pitch and integrates
++ * over half-open input boxes.  They are all proportional to eps, and a phase
++ * proportional to eps is only a shift of the time axis, here by a fraction
++ * of a sample; they are kept so that the peak lands at tv itself.)
++ * Because a chirp's phase is proportional to its frequency, "const" is the
++ * same for every block: remove theta0 and the blocks line up.
++ *
++ * The catch is that theta0 swings through |1/2 + 1/R| cycles per bin, so it
++ * has to be removed at the exact eps, with the spectrum interpolated there.
++ * mode 0 does that (2x zero-padded FFT referenced to the window centre,
++ * 4-point interpolation).  mode 1 uses the nearest FFT bin instead, to show
++ * what goes wrong.
++ *
++ * zout[v] = |sum of vectors|^2 for the chirp with tv = v * dv, where tv is
++ * the (extrapolated) time the chirp passes Nyquist and dv is the output
++ * spacing in input samples (dv <= 0 selects the original's k/|R|).  If aout != NULL,
++ * aout[v] = (sum of magnitudes)^2, the value perfect alignment would give.
++ * ------------------------------------------------------------------------ */
++size_t ldt_legacy_run_coherent(const float *x, size_t n, int N, int HX, double R, int mode,
++                               double dv, float *zout, float *aout, size_t vmax)
++{
++    if (N < 16 || (N & (N - 1)) || R == 0.0 || fabs(R) >= 0.99) return 0;
++    double w = R / N;
++    double k = N * log(((double)N - 2) / ((double)N - 4));
++    double M = -N * log(1 - N * (1 - exp(-fabs(R) / N))) / fabs(R);
++    double lambda = exp(-R / N) - 1;
++    float pitch = R > 0 ? (float)exp(M * R / N) : 1.0f;
++    double ps = (double)pitch;
++    /* Output spacing in input samples.  The original's k/|R| is too coarse
++     * here: the coherent pulse is only a few input samples wide. */
++    double delta = dv > 0 ? dv : k / fabs(R);
++    double eps_hi = N / 2 - 2, eps_lo = (N / 2) * exp(-1.0);   /* the original's one e-fold */
++    double gain = N * 0.5 * ps * exp(-w);       /* eps = gain * exp(w (b - v delta)) */
++    double turn = exp(0.5 * w) / (ps * R);      /* theta0 / (2 pi eps), without the pi eps/N part */
++
++    size_t nv = (size_t)((double)n / delta) + 2, N2 = 2 * (size_t)N;
++    if (nv > vmax) nv = vmax;
++    float *XW = malloc((size_t)N * sizeof *XW), *win = malloc((size_t)N * sizeof *win);
++    ldt_cpx *F = malloc(N2 * sizeof *F), *ctr = malloc(((size_t)N + 4) * sizeof *ctr);
++    ldt_cpx *Z = calloc(nv, sizeof *Z);
++    double *A = calloc(nv, sizeof *A);
++    size_t done = 0;
++    if (!XW || !win || !F || !ctr || !Z || !A) goto out;
++
++    for (int i = 0; i < N; i++) win[i] = (float)(1 - cos(2.0 * LDT_PI * i / (N - 1)));
++    /* F[m] is the spectrum at bin m/2 with phase referenced to index 0;
++     * multiplying by exp(+i pi m (N-1) / (2N)) references it to the window
++     * centre, where a tone's spectrum is smooth enough to interpolate. */
++    for (int m = 0; m < N + 4; m++) {
++        double a = LDT_PI * (double)m * (double)(N - 1) / (double)N2;
++        ctr[m].re = cos(a); ctr[m].im = sin(a);
++    }
++    size_t need = (size_t)ceil(M) + 8;
++    for (size_t b = 0; b + need < n; b += (size_t)HX) {
++        ldt_legacy_compress(&x[b], XW, N, pitch, (float)lambda, (float)lambda, pitch, 0);
++        for (int i = 0; i < N; i++) { F[i].re = XW[i] * win[i]; F[i].im = 0.0; }
++        memset(F + N, 0, (size_t)N * sizeof *F);
++        ldt_fft(F, N2, 0);
++        if (mode == 0)
++            for (int m = 0; m < N + 4; m++) {
++                double re = F[m].re * ctr[m].re - F[m].im * ctr[m].im;
++                double im = F[m].re * ctr[m].im + F[m].im * ctr[m].re;
++                F[m].re = re; F[m].im = im;
++            }
++        /* which output samples does this block contribute to? */
++        double va = ((double)b - log(eps_hi / gain) / w) / delta;
++        double vb = ((double)b - log(eps_lo / gain) / w) / delta;
++        if (va > vb) { double t = va; va = vb; vb = t; }
++        long v0 = (long)ceil(va), v1 = (long)floor(vb);
++        if (v0 < 0) v0 = 0;
++        for (long v = v0; v <= v1 && (size_t)v < nv; v++) {
++            double eps = gain * exp(w * ((double)b - (double)v * delta));
++            double gr, gi, cyc;
++            if (mode == 0) {
++                double mf = 2.0 * eps;
++                long m0 = (long)floor(mf);
++                double u = mf - (double)m0;
++                if (m0 < 1 || m0 + 2 >= N + 4) continue;
++                double c0 = -u * (u - 1) * (u - 2) / 6, c1 = (u + 1) * (u - 1) * (u - 2) / 2;
++                double c2 = -(u + 1) * u * (u - 2) / 2, c3 = (u + 1) * u * (u - 1) / 6;
++                gr = c0 * F[m0 - 1].re + c1 * F[m0].re + c2 * F[m0 + 1].re + c3 * F[m0 + 2].re;
++                gi = c0 * F[m0 - 1].im + c1 * F[m0].im + c2 * F[m0 + 1].im + c3 * F[m0 + 2].im;
++                cyc = eps * (0.5 + turn);       /* centre reference + theta0 */
++            } else {
++                long kb = lround(eps);
++                gr = F[2 * kb].re; gi = F[2 * kb].im;
++                cyc = (double)kb * (turn + 0.5 / N);
++            }
++            cyc -= floor(cyc);
++            double cs = cos(2.0 * LDT_PI * cyc), sn = -sin(2.0 * LDT_PI * cyc);
++            Z[v].re += gr * cs - gi * sn;
++            Z[v].im += gr * sn + gi * cs;
++            A[v] += sqrt(gr * gr + gi * gi);
++        }
++    }
++    for (size_t v = 0; v < nv; v++) {
++        zout[v] = (float)(Z[v].re * Z[v].re + Z[v].im * Z[v].im);
++        if (aout) aout[v] = (float)(A[v] * A[v]);
++    }
++    done = nv;
++out:
++    free(XW); free(win); free(F); free(ctr); free(Z); free(A);
++    return done;
++}
+diff --git a/claude/tb/tb_block_coherent.c b/claude/tb/tb_block_coherent.c
+new file mode 100644
+index 0000000..f6f512c
+--- /dev/null
++++ b/claude/tb/tb_block_coherent.c
+@@ -0,0 +1,215 @@
++/* tb_block_coherent -- the original architecture with vectors instead of
++ * magnitudes.
++ *
++ * The paper reports that accumulating FFT vectors across blocks "didn't
++ * work in simulation", so the original sums powers.  This testbench keeps
++ * the original blocks and the original resampler (compress), adds the block
++ * spectra as vectors with the phase correction derived in MATH.md section
++ * 11, and asks three questions:
++ *
++ *   1. Do the vectors line up?            (noise-free, both signs of R)
++ *   2. Why did the obvious attempt fail?  (same thing at the nearest bin)
++ *   3. What is it worth?                  (Monte Carlo against the original
++ *                                          and against the one-pass LDT)
++ *
++ *   usage: tb_block_coherent [quick]      "quick" skips the Monte Carlo
++ */
++#include "tb.h"
++#include <time.h>
++
++enum { M_ORIG, M_BLOCK, M_LDT_SAME, M_LDT_WIDE, NMETH };
++static const char *mname[NMETH] = {
++    "original: blocks, powers summed",
++    "block-coherent: blocks, vectors summed",
++    "LDT L=1, same band as the blocks",
++    "LDT L=1, whole chirp"};
++
++typedef struct { size_t n; int N, HX; double R, flo, fhi, lband; } setup;
++static double secs[NMETH];
++
++static void stats(const setup *s, const double *x, double out[NMETH])
++{
++    static float *xf, *vout;
++    static double *pw;
++    static size_t cap;
++    if (cap < s->n) {
++        free(xf); free(vout); free(pw);
++        cap = s->n;
++        xf = tb_alloc(cap, sizeof *xf);
++        vout = tb_alloc(2 * cap, sizeof *vout);
++        pw = tb_alloc(2 * cap, sizeof *pw);
++    }
++    double omega = s->R / s->N, best;
++    for (size_t i = 0; i < s->n; i++) xf[i] = (float)x[i];
++
++    clock_t t0 = clock();
++    size_t nv = ldt_legacy_run(xf, s->n, s->N, s->HX, s->R, vout, cap, NULL);
++    best = 0;
++    for (size_t i = 0; i < nv; i++) if (vout[i] > best) best = vout[i];
++    out[M_ORIG] = best;
++    secs[M_ORIG] += (double)(clock() - t0) / CLOCKS_PER_SEC;
++
++    t0 = clock();
++    nv = ldt_legacy_run_coherent(xf, s->n, s->N, s->HX, s->R, 0, 1.0, vout, NULL, 2 * cap);
++    best = 0;
++    for (size_t i = 0; i < nv; i++) if (vout[i] > best) best = vout[i];
++    out[M_BLOCK] = best;
++    secs[M_BLOCK] += (double)(clock() - t0) / CLOCKS_PER_SEC;
++
++    for (int m = M_LDT_SAME; m < NMETH; m++) {
++        t0 = clock();
++        ldt_config cfg = ldt_config_default();
++        cfg.flo = (m == M_LDT_SAME) ? s->lband : s->flo;
++        cfg.fhi = s->fhi;
++        cfg.whiten_seg = 256;
++        ldt_plan *p = ldt_plan_create(x, s->n, &cfg);
++        double dt = ldt_plan_dt(p), ta, tb;
++        ldt_valid_range(p, omega, &ta, &tb);
++        ldt_dedisperse(p, omega, pw, NULL);
++        best = 0;
++        for (size_t i = (size_t)ceil(ta / dt); i <= (size_t)floor(tb / dt); i++)
++            if (pw[i] > best) best = pw[i];
++        out[m] = best;
++        ldt_plan_free(p);
++        secs[m] += (double)(clock() - t0) / CLOCKS_PER_SEC;
++    }
++}
++
++static int cmp_d(const void *a, const void *b)
++{
++    double x = *(const double *)a, y = *(const double *)b;
++    return (x > y) - (x < y);
++}
++
++/* Same records, seeds and thresholding as tb_vs_legacy, so the columns the
++ * two testbenches share must agree. */
++static void run(const setup *s, int k0, int k1, double snr_lo, double snr_hi, double snr50[NMETH])
++{
++    ldt_rng r;
++    ldt_rng_seed(&r, 31);
++    double *x = tb_alloc(s->n, sizeof *x), *null = tb_alloc((size_t)k0 * NMETH, sizeof *null);
++    double thr[NMETH], st[NMETH], omega = s->R / s->N;
++    for (int m = 0; m < NMETH; m++) secs[m] = 0;
++    for (int t = 0; t < k0; t++) {
++        memset(x, 0, s->n * sizeof *x);
++        ldt_add_white(x, s->n, 1.0, &r);
++        stats(s, x, st);
++        for (int m = 0; m < NMETH; m++) null[(size_t)m * (size_t)k0 + (size_t)t] = st[m];
++    }
++    for (int m = 0; m < NMETH; m++) {
++        qsort(null + (size_t)m * (size_t)k0, (size_t)k0, sizeof *null, cmp_d);
++        thr[m] = null[(size_t)m * (size_t)k0 + (size_t)(0.95 * k0)];
++    }
++    printf("         SNR(dB) ");
++    for (int m = 0; m < NMETH; m++) printf("  Pd[%d]", m);
++    printf("\n");
++    double prev[NMETH] = {0}, prev_snr = 0;
++    for (int m = 0; m < NMETH; m++) snr50[m] = NAN;
++    int first = 1, trials = k0;
++    for (double snr = snr_lo; snr <= snr_hi + 1e-9; snr += 2.0) {
++        int hit[NMETH] = {0};
++        double amp = sqrt(2.0 * pow(10.0, snr / 10.0));
++        for (int t = 0; t < k1; t++) {
++            double D = 1.0 / omega, mid = 0.5 * (log(s->flo / 0.15) + log(s->fhi / 0.15)) * D;
++            ldt_chirp c = {.omega = omega, .tc = 0.5 * (double)s->n - mid + 50 * ldt_rng_uniform(&r),
++                           .fref = 0.15, .flo = s->flo, .fhi = s->fhi, .amp = amp, .beta = 1,
++                           .phase0 = 2 * LDT_PI * ldt_rng_uniform(&r)};
++            memset(x, 0, s->n * sizeof *x);
++            ldt_add_white(x, s->n, 1.0, &r);
++            ldt_add_chirp(x, s->n, &c, NULL);
++            stats(s, x, st);
++            for (int m = 0; m < NMETH; m++) if (st[m] > thr[m]) hit[m]++;
++        }
++        trials += k1;
++        printf("         %6.1f  ", snr);
++        for (int m = 0; m < NMETH; m++) {
++            double pd = (double)hit[m] / k1;
++            printf("  %5.2f", pd);
++            if (!first && isnan(snr50[m]) && prev[m] < 0.5 && pd >= 0.5)
++                snr50[m] = prev_snr + 2.0 * (0.5 - prev[m]) / (pd - prev[m]);
++            prev[m] = pd;
++        }
++        printf("\n");
++        prev_snr = snr;
++        first = 0;
++    }
++    for (int m = 0; m < NMETH; m++)
++        NOTE("[%d] %-38s 50%% detection at %6.1f dB, %7.2f ms/record", m, mname[m], snr50[m],
++             1e3 * secs[m] / trials);
++    free(x); free(null);
++}
++
++int main(int argc, char **argv)
++{
++    int quick = argc > 1 && strcmp(argv[1], "quick") == 0;
++    enum { NREC = 16384, N = 1024, HX = 16 };
++    double *x = tb_alloc(NREC, sizeof *x);
++    float *xf = tb_alloc(NREC, sizeof *xf), *z = tb_alloc(8 * NREC, sizeof *z), *a = tb_alloc(8 * NREC, sizeof *a);
++    double Rs[] = {-0.6, -0.5, -0.25, 0.25, 0.5, 0.6};
++    size_t nR = sizeof Rs / sizeof *Rs;
++
++    SECTION("1. do the vectors line up?  (|sum of vectors| / sum of magnitudes at the peak; 1 = perfectly)");
++    double fwhm[6], coarse[6];
++    for (size_t i = 0; i < nR; i++) {
++        double R = Rs[i], t0 = R < 0 ? 3000.0 : 12000.0, dv = 0.25;
++        /* fref = 0.5 makes tc the (extrapolated) Nyquist crossing */
++        ldt_chirp c = {.omega = R / N, .tc = t0, .fref = 0.5, .flo = 0.03, .fhi = 0.45, .amp = 1000,
++                       .beta = 1, .edge = 0.1, .phase0 = 0.4};
++        memset(x, 0, NREC * sizeof *x);
++        ldt_add_chirp(x, NREC, &c, NULL);
++        for (int k = 0; k < NREC; k++) xf[k] = (float)x[k];
++        size_t nv = ldt_legacy_run_coherent(xf, NREC, N, HX, R, 0, dv, z, a, 8 * NREC), pk = 0;
++        for (size_t k = 0; k < nv; k++) if (z[k] > z[pk]) pk = k;
++        double align = sqrt(z[pk] / a[pk]);
++        size_t lo = pk, hi = pk;
++        while (lo > 0 && z[lo] > 0.5f * z[pk]) lo--;
++        while (hi < nv - 1 && z[hi] > 0.5f * z[pk]) hi++;
++        fwhm[i] = (double)(hi - lo - 1) * dv;
++        CHECK(align > 0.99 && fabs((double)pk * dv - t0) <= 1.0,
++              "R=%+.2f: alignment %.4f, peak at %.2f (chirp passes Nyquist at %.0f), pulse %.1f samples wide",
++              R, align, (double)pk * dv, t0, fwhm[i]);
++        /* the original's own output spacing, k/|R| input samples */
++        nv = ldt_legacy_run_coherent(xf, NREC, N, HX, R, 0, 0.0, z, a, 8 * NREC);
++        pk = 0;
++        for (size_t k = 0; k < nv; k++) if (z[k] > z[pk]) pk = k;
++        coarse[i] = sqrt(z[pk] / a[pk]);
++    }
++    NOTE("At the original's output spacing (k/|R| = %.1f to %.1f input samples) the pulse falls between", 2.0 / 0.6,
++         2.0 / 0.25);
++    NOTE("samples: best alignment found is %.2f %.2f %.2f %.2f %.2f %.2f.  The coherent sum needs ~1-sample spacing.",
++         coarse[0], coarse[1], coarse[2], coarse[3], coarse[4], coarse[5]);
++
++    SECTION("2. the same correction applied at the nearest FFT bin");
++    for (size_t i = 0; i < nR; i++) {
++        double R = Rs[i], t0 = R < 0 ? 3000.0 : 12000.0;
++        ldt_chirp c = {.omega = R / N, .tc = t0, .fref = 0.5, .flo = 0.03, .fhi = 0.45, .amp = 1000,
++                       .beta = 1, .edge = 0.1, .phase0 = 0.4};
++        memset(x, 0, NREC * sizeof *x);
++        ldt_add_chirp(x, NREC, &c, NULL);
++        for (int k = 0; k < NREC; k++) xf[k] = (float)x[k];
++        size_t nv = ldt_legacy_run_coherent(xf, NREC, N, HX, R, 1, 0.25, z, a, 8 * NREC), pk = 0;
++        for (size_t k = 0; k < nv; k++) if (z[k] > z[pk]) pk = k;
++        double align = sqrt(z[pk] / a[pk]);
++        CHECK(align < 0.5, "R=%+.2f: alignment %.2f; the phase turns %.2f cycles per bin, so rounding scrambles it",
++              R, align, fabs(1.0 / fabs(R) - 0.5));
++    }
++
++    if (!quick) {
++        double s50[NMETH];
++        SECTION("3. what is it worth?  N=1024, 64x overlap, R=-0.5, chirp 0.45 -> 0.02 in white noise");
++        setup s = {.n = 16384, .N = 1024, .HX = 16, .R = -0.5, .flo = 0.02, .fhi = 0.45,
++                   .lband = 0.184 * 0.5};
++        run(&s, 300, 80, -32, -12, s50);
++        CHECK(s50[M_BLOCK] < s50[M_ORIG], "vectors beat powers by %.1f dB on the same blocks",
++              s50[M_ORIG] - s50[M_BLOCK]);
++        CHECK(fabs(s50[M_BLOCK] - s50[M_LDT_SAME]) < 1.5,
++              "and land within %.1f dB of the one-pass transform on the same band", fabs(s50[M_BLOCK] - s50[M_LDT_SAME]));
++        CHECK(s50[M_LDT_WIDE] < s50[M_BLOCK], "the whole-chirp transform is still %.1f dB ahead",
++              s50[M_BLOCK] - s50[M_LDT_WIDE]);
++        CHECK(secs[M_BLOCK] > secs[M_ORIG] && secs[M_ORIG] > secs[M_LDT_SAME],
++              "cost per trial rate: block-coherent %.1fx the original, %.0fx the one-pass transform",
++              secs[M_BLOCK] / secs[M_ORIG], secs[M_BLOCK] / secs[M_LDT_SAME]);
++    }
++    free(x); free(xf); free(z); free(a);
++    return tb_done("tb_block_coherent");
++}
