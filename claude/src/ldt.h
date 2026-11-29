@@ -146,6 +146,27 @@ double ldt_log10p(int nsub, double power);
 void ldt_allpass(const double *x, double *y, size_t n, double omega,
                  double fref, double flo, double fhi, double edge, int dir);
 
+/* The same all-pass for a record of any length (overlap-save blocks; the
+ * record is treated as silent outside [0, n)).  Returns 0 on success. */
+int ldt_allpass_long(const double *x, double *y, size_t n, double omega,
+                     double fref, double flo, double fhi, double edge, int dir);
+/* How far the all-pass moves things: a click at time t comes out between
+ * t + *earliest and t + *latest (samples; earliest <= 0 <= latest when
+ * fref is inside the band). */
+void ldt_allpass_span(double omega, double fref, double flo, double fhi, int dir,
+                      double *earliest, double *latest);
+
+/* ---------------------------------------------------------------- wav.c */
+typedef struct {
+    int rate;        /* samples per second            */
+    int channels;
+    size_t frames;   /* samples per channel           */
+    double *data;    /* interleaved, nominally -1..1  */
+} ldt_wav;
+int  ldt_wav_read(const char *path, ldt_wav *w);                 /* 0 on success */
+int  ldt_wav_write(const char *path, const ldt_wav *w, int as_float);
+void ldt_wav_free(ldt_wav *w);
+
 /* ------------------------------------------------------------- legacy.c */
 /* Faithful port of the per-R inner loop of the original sim/sa_app.c
  * (input warp -> Hann -> FFT -> |.|^2 -> log-frequency warp -> staggered
