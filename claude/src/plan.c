@@ -394,3 +394,48 @@ void ldt_allpass(const double *x, double *y, size_t n, double omega,
     for (size_t i = 0; i < n; i++) y[i] = a[i].re / (double)n;
     free(a);
 }
+
+/* Arbitrary-length all-pass by overlap-save.  A frequency nu is delayed by
+ * dir * D ln(nu/fref), so an output sample depends on input from `lead`
+ * samples before it to `lag` samples after it.  Each block is run through
+ * the circular ldt_allpass() and only the outputs free of wrap-around are
+ * kept.  The band-edge tapers ring for a few multiples of 1/(edge * flo)
+ * samples, which sets the guard. */
+int ldt_allpass_long(const double *x, double *y, size_t n, double omega,
+                     double fref, double flo, double fhi, double edge, int dir)
+{
+    if (!x || !y || omega == 0.0 || !(flo > 0.0 && fhi > flo && fhi < 0.5)) return -1;
+    double D = 1.0 / omega * (dir >= 0 ? 1.0 : -1.0);
+    double da = D * log(flo / fref), db = D * log(fhi / fref);
+    double dmin = da < db ? da : db, dmax = da < db ? db : da;
+    double guard = 8.0 / ((edge > 0.01 ? edge : 0.01) * flo);
+    if (guard > 1e6) guard = 1e6;
+    size_t lead = (size_t)ceil((dmax > 0 ? dmax : 0) + guard);
+    size_t lag = (size_t)ceil((dmin < 0 ? -dmin : 0) + guard);
+    size_t nb = ldt_next_pow2(4 * (lead + lag));
+    if (nb < 4096) nb = 4096;
+    size_t hop = nb - lead - lag;
+    double *xb = malloc(nb * sizeof *xb), *yb = malloc(nb * sizeof *yb);
+    if (!xb || !yb) { free(xb); free(yb); return -1; }
+    for (size_t o = 0; o < n; o += hop) {
+        /* block covers input [o - lead, o - lead + nb); zero outside the record */
+        for (size_t i = 0; i < nb; i++) {
+            size_t j = o + i;                      /* = input index + lead */
+            xb[i] = (j >= lead && j - lead < n) ? x[j - lead] : 0.0;
+        }
+        ldt_allpass(xb, yb, nb, omega, fref, flo, fhi, edge, dir);
+        size_t cnt = n - o < hop ? n - o : hop;
+        memcpy(y + o, yb + lead, cnt * sizeof *y);
+    }
+    free(xb); free(yb);
+    return 0;
+}
+
+void ldt_allpass_span(double omega, double fref, double flo, double fhi, int dir,
+                      double *earliest, double *latest)
+{
+    double D = 1.0 / omega * (dir >= 0 ? 1.0 : -1.0);
+    double da = D * log(flo / fref), db = D * log(fhi / fref);
+    if (earliest) *earliest = da < db ? da : db;
+    if (latest) *latest = da < db ? db : da;
+}

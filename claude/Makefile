@@ -12,17 +12,17 @@ LDLIBS   = -lm
 SIM     ?= ../sim
 B        = build
 
-LIB_SRC  = src/fft.c src/rng.c src/synth.c src/psd.c src/plan.c src/legacy.c src/io.c
+LIB_SRC  = src/fft.c src/rng.c src/synth.c src/psd.c src/plan.c src/legacy.c src/io.c src/wav.c
 LIB_OBJ  = $(LIB_SRC:src/%.c=$(B)/%.o)
 
 TB_FAST  = tb_fft tb_synth tb_psd tb_kernel tb_dedisp tb_null tb_ambiguity tb_legacy_timing \
-           tb_semicoherent tb_roundtrip
+           tb_semicoherent tb_roundtrip tb_audio
 TB_SLOW  = tb_vs_legacy
 ifneq ($(wildcard $(SIM)/tools.c),)
 TB_FAST += tb_legacy_port
 endif
 TBS      = $(TB_FAST) $(TB_SLOW)
-APPS     = ldt_scan ldt_gen ldt_compare
+APPS     = ldt_scan ldt_gen ldt_compare ldt_disperse
 
 all: $(TBS:%=$(B)/%) $(APPS:%=$(B)/%)
 

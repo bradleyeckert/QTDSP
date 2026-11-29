@@ -69,7 +69,7 @@ parameter set the demodulator uses.
 Plain C11 and libm. No `<complex.h>`, so MSVC should work too, though only
 gcc on Linux has been tried.
 
-    make test        # build, run all 12 testbenches (~2 minutes, nearly all of it Monte Carlo)
+    make test        # build, run all 13 testbenches (~2 minutes, nearly all of it Monte Carlo)
     make quick       # skip the Monte-Carlo comparison (~10 s)
     build/tb_vs_legacy full     # adds the N = 4096 comparison (~3 minutes)
 
@@ -91,6 +91,7 @@ skipped if they are missing; override with `make SIM=path`).
 | 6 rate resolution | `tb_ambiguity` | loss at the recommended grid spacing; why `f_ref` is chosen as it is |
 | 7 sub-bands | `tb_semicoherent` | what `L` costs on an ideal chirp and buys on an imperfect one |
 | 8 modulator | `tb_roundtrip` | disperse then dedisperse is the identity to 10⁻¹⁵ |
+| 8 modulator | `tb_audio` | the any-length all-pass against the single-FFT one (−104 dB), click → chirp, forward-then-undo (−140 dB), WAV read/write |
 | baseline | `tb_legacy_port` | the port of `compress()` is bit-exact |
 | baseline | `tb_legacy_timing` | closed form for the original's time registration |
 | comparison | `tb_vs_legacy` | detection thresholds, speed, rate selectivity against the original |
@@ -156,6 +157,28 @@ On the clean chirp in `sim/bin/chirp.txt` the half-power response is
 0.0128 in R by 12 samples for the original and 0.0015 by 3 samples for the
 transform (`results/compare_psf.png`).
 
+### Running audio through the kernel
+
+`ldt_disperse` applies the transform's all-pass kernel to a WAV file. Every
+click becomes an exponential chirp, so audio comes out as a superposition of
+chirps, one per input sample; `-u` with the same settings undoes it.
+
+    python3 tools/make_audio_demo.py                       # writes demo_in.wav
+    build/ldt_disperse -i demo_in.wav -o demo_down.wav -r -15
+    build/ldt_disperse -i demo_down.wav -o demo_back.wav -r -15 -u
+    python3 tools/plot_audio.py demo_in.wav demo_down.wav results/audio_demo.png 0.249
+
+`-r` is the chirp rate in e-folds per second (negative sweeps downward).
+Each frequency `f` is moved by `ln(f/f_ref)/rate` seconds and nothing else
+changes; content outside the band (default 50 Hz to 0.45 × the sample rate)
+is removed. At −15 e-folds/s a click becomes a 0.4 s falling sweep. A pure
+tone stays a tone: this is the dispersion, not a time warp.
+`results/audio_demo.png` shows the demo before and after.
+
+Reads 8/16/24/32-bit PCM and 32/64-bit float WAV with any channel count;
+24-bit and 64-bit input were not exercised. Writes 16-bit PCM, or 32-bit
+float with `-p`.
+
 ## Reading the output honestly
 
 - −log₁₀ p is for **one cell**. A scan looks at 10⁷ to 10⁹ cells, so noise
@@ -191,9 +214,9 @@ transform (`results/compare_psf.png`).
 
     src/ldt.h        the API, with units and conventions
     src/plan.c       whitening, weights, sub-bands, dedispersion, all-pass modulator
-    src/fft.c  rng.c  synth.c  psd.c  io.c
+    src/fft.c  rng.c  synth.c  psd.c  io.c  wav.c
     src/legacy.c     port of the original pipeline, kept as the baseline
     tb/              one testbench per stage
-    apps/            ldt_scan, ldt_gen, ldt_compare
+    apps/            ldt_scan, ldt_gen, ldt_compare, ldt_disperse
     tools/           optional Python: the demo figure, a check of MATH.md §9
     results/         log of the test run and the demo outputs
